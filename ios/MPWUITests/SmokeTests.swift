@@ -39,20 +39,50 @@ final class SmokeTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Jejr5[RepuSosp"].waitForExistence(timeout: 5))
     }
 
-    /// Replacing the remembered name and unlocking saves the new name to config.json.
+    /// Launches the app with a config.json that already has `FULL_NAME`; returns the app and the file.
     @MainActor
-    func testChangedNameIsRemembered() throws {
+    private func launch(savedName: String) throws -> (XCUIApplication, URL) {
         let configDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
         let configFile = configDir.appendingPathComponent("config.json")
-        try Data(#"{"FULL_NAME": "Old Name", "sites": []}"#.utf8).write(to: configFile)
+        let config = try JSONSerialization.data(withJSONObject: ["FULL_NAME": savedName, "sites": []])
+        try config.write(to: configFile)
 
         let app = XCUIApplication()
         app.launchEnvironment["MPW_CONFIG_DIR"] = configDir.path
         app.launch()
+        return (app, configFile)
+    }
 
+    /// A saved name is collapsed and not shown, but still used to unlock.
+    @MainActor
+    func testSavedNameIsCollapsed() throws {
+        let (app, _) = try launch(savedName: "Robert Lee Mitchell")
+
+        XCTAssertTrue(app.buttons["changeName"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.textFields["fullName"].exists)
+        XCTAssertFalse(app.staticTexts["Robert Lee Mitchell"].exists)
+
+        let password = app.secureTextFields["masterPassword"]
+        password.tap()
+        password.typeText("banana colored duckling")
+        app.buttons["unlock"].tap()
+        search(app, for: "masterpasswordapp.com")
+        app.buttons["oneOff"].tap()
+        app.buttons["show"].tap()
+        XCTAssertTrue(app.staticTexts["Jejr5[RepuSosp"].waitForExistence(timeout: 5))
+    }
+
+    /// Replacing the remembered name and unlocking saves the new name to config.json.
+    @MainActor
+    func testChangedNameIsRemembered() throws {
+        let (app, configFile) = try launch(savedName: "Old Name")
+
+        let changeName = app.buttons["changeName"]
+        XCTAssertTrue(changeName.waitForExistence(timeout: 10))
+        changeName.tap()
         let name = app.textFields["fullName"]
-        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
         XCTAssertEqual(name.value as? String, "Old Name")
         name.tap()
         name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "Old Name".count))
